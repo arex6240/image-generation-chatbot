@@ -47,7 +47,7 @@ def generate_image_pollinations(prompt, size="1024x1024", negative_prompt=None, 
         width, height = 1024, 1024
         
     # Build prompt and parameters
-    encoded_prompt = urllib.parse.quote(prompt)
+    encoded_prompt = urllib.parse.quote(prompt, safe="")
     
     # Pollinations supports model parameter (flux, turbo, etc.)
     # flux is standard and yields fantastic results
