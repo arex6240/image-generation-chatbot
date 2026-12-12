@@ -183,7 +183,8 @@ with tab_create:
                                     provider=provider,
                                     size=image_size,
                                     negative_prompt=negative_prompt,
-                                    seed=curr_seed
+                                    seed=curr_seed,
+                                    api_key=hf_key_to_use if provider == "huggingface" else openai_key_to_use if provider == "openai" else None
                                 )
                             elif provider == "openai":
                                 img, final_prompt = generate_image(
@@ -192,7 +193,8 @@ with tab_create:
                                     provider=provider,
                                     size=image_size,
                                     negative_prompt=negative_prompt,
-                                    seed=curr_seed
+                                    seed=curr_seed,
+                                    api_key=hf_key_to_use if provider == "huggingface" else openai_key_to_use if provider == "openai" else None
                                 )
                             else: # Pollinations
                                 img, final_prompt = generate_image(
@@ -201,7 +203,8 @@ with tab_create:
                                     provider=provider,
                                     size=image_size,
                                     negative_prompt=negative_prompt,
-                                    seed=curr_seed
+                                    seed=curr_seed,
+                                    api_key=hf_key_to_use if provider == "huggingface" else openai_key_to_use if provider == "openai" else None
                                 )
                             
                             images_generated.append(img)

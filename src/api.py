@@ -132,7 +132,7 @@ def generate_image_openai(prompt, size="1024x1024", api_key=None, model="dall-e-
     image_data = base64.b64decode(b64_data)
     return Image.open(io.BytesIO(image_data))
 
-def generate_image(prompt, style_name, provider="pollinations", size="1024x1024", negative_prompt=None, seed=None):
+def generate_image(prompt, style_name, provider="pollinations", size="1024x1024", negative_prompt=None, seed=None, api_key=None):
     """
     Main entrypoint for generating images. Routes requests to the selected provider.
     """
@@ -159,6 +159,7 @@ def generate_image(prompt, style_name, provider="pollinations", size="1024x1024"
     elif provider == "huggingface":
         return generate_image_huggingface(
             prompt=final_prompt,
+            api_key=api_key,
             size=size
         ), final_prompt
     elif provider == "openai":
@@ -166,6 +167,7 @@ def generate_image(prompt, style_name, provider="pollinations", size="1024x1024"
         # but the prompt styling itself contains negative directions where needed.
         return generate_image_openai(
             prompt=final_prompt,
+            api_key=api_key,
             size=size,
             model="dall-e-3"
         ), final_prompt
