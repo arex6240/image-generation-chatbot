@@ -36,16 +36,37 @@ def get_api_key(provider):
         
     return None
 
+# Capabilities are deliberately scoped to the fixed models used by this app.
+# Size options are conservative app presets, not a claim about every model limit.
+PROVIDER_CAPABILITIES = {
+    "pollinations": {"sizes": ("1024x1024", "1280x720", "720x1280"), "seed": True, "negative_prompt": False},
+    "huggingface": {"sizes": ("1024x1024", "1280x720", "720x1280"), "seed": False, "negative_prompt": False},
+    "openai": {"sizes": ("1024x1024", "1792x1024", "1024x1792"), "seed": False, "negative_prompt": False},
+}
+
+def validate_options(provider, size, negative_prompt=None, seed=None):
+    try:
+        capabilities = PROVIDER_CAPABILITIES[provider]
+    except KeyError:
+        raise ValueError(f"Unknown provider: {provider}") from None
+    if size not in capabilities["sizes"]:
+        raise ValueError(f"Unsupported size {size!r} for {provider}; choose from {capabilities['sizes']}")
+    if negative_prompt and not capabilities["negative_prompt"]:
+        raise ValueError(f"Negative prompts are not supported by {provider} in this app")
+    if seed is not None and not capabilities["seed"]:
+        raise ValueError(f"Seed is not supported by {provider} in this app")
+    return tuple(map(int, size.split("x")))
+
+def image_dimensions(image):
+    """Read dimensions from returned pixels, not the request."""
+    return f"{image.width}x{image.height}"
+
 def generate_image_pollinations(prompt, size="1024x1024", negative_prompt=None, seed=None):
     """
-    Generates an image using Pollinations.ai (Free, no API key required).
+    Generates an image using the legacy Pollinations endpoint.
     """
-    # Parse width and height from size string (e.g. "1024x1024" -> 1024, 1024)
-    try:
-        width, height = map(int, size.split('x'))
-    except ValueError:
-        width, height = 1024, 1024
-        
+    width, height = validate_options("pollinations", size, negative_prompt, seed)
+
     # Build prompt and parameters
     encoded_prompt = urllib.parse.quote(prompt, safe="")
     
@@ -53,8 +74,6 @@ def generate_image_pollinations(prompt, size="1024x1024", negative_prompt=None, 
     # flux is standard and yields fantastic results
     url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux&nologo=true"
     
-    if negative_prompt:
-        url += f"&negative={urllib.parse.quote(negative_prompt)}"
     if seed is not None:
         url += f"&seed={seed}"
         
@@ -69,6 +88,7 @@ def generate_image_huggingface(prompt, size="1024x1024", api_key=None):
     Generates an image using Hugging Face Inference API (Requires free HF Token).
     Uses black-forest-labs/FLUX.1-schnell or stabilityai/stable-diffusion-xl-base-1.0.
     """
+    width, height = validate_options("huggingface", size)
     if not api_key:
         api_key = get_api_key("huggingface")
         
@@ -84,6 +104,8 @@ def generate_image_huggingface(prompt, size="1024x1024", api_key=None):
         "inputs": prompt,
         "parameters": {
             "num_inference_steps": 4, # FLUX.1-schnell runs in 4 steps
+            "width": width,
+            "height": height,
         }
     }
     
@@ -101,6 +123,9 @@ def generate_image_openai(prompt, size="1024x1024", api_key=None, model="dall-e-
     """
     Generates an image using OpenAI DALL-E (Requires paid OpenAI API key).
     """
+    if model != "dall-e-3":
+        raise ValueError("Only dall-e-3 is configured")
+    validate_options("openai", size)
     if not api_key:
         api_key = get_api_key("openai")
         
@@ -136,19 +161,16 @@ def generate_image(prompt, style_name, provider="pollinations", size="1024x1024"
     """
     Main entrypoint for generating images. Routes requests to the selected provider.
     """
-    # Import and enhance prompt in src.prompts
+    validate_options(provider, size, negative_prompt, seed)
     from src.prompts import enhance_prompt, get_style_info
-    
+
     final_prompt = enhance_prompt(prompt, style_name)
-    style_info = get_style_info(style_name)
-    
-    # Combine style-conditioned negative prompt with user-supplied negative prompt
-    style_negative = style_info.get("negative", "")
-    if negative_prompt:
-        combined_negative = f"{style_negative}, {negative_prompt}" if style_negative else negative_prompt
-    else:
-        combined_negative = style_negative
-        
+    # Style negatives are only forwarded if this fixed model supports them.
+    combined_negative = None
+    if PROVIDER_CAPABILITIES[provider]["negative_prompt"]:
+        style_negative = get_style_info(style_name).get("negative", "")
+        combined_negative = ", ".join(part for part in (style_negative, negative_prompt) if part)
+
     if provider == "pollinations":
         return generate_image_pollinations(
             prompt=final_prompt,

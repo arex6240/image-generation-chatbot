@@ -13,7 +13,7 @@ st.set_page_config(
 
 # Import our custom modules
 from src.prompts import get_style_names, get_style_info, get_random_prompt
-from src.api import generate_image, get_api_key, HF_API_KEY_ENV, OPENAI_API_KEY_ENV
+from src.api import generate_image, get_api_key, PROVIDER_CAPABILITIES, image_dimensions
 from src.ui import inject_custom_css, render_header, render_footer, render_history_card
 
 # Inject custom styles for premium visual appeal
@@ -40,12 +40,19 @@ with st.sidebar:
         "Choose Model Provider:",
         options=["pollinations", "huggingface", "openai"],
         format_func=lambda x: {
-            "pollinations": "Pollinations.ai (Free, Fast, No Key)",
-            "huggingface": "Hugging Face (Free Token, FLUX)",
-            "openai": "OpenAI DALL-E 3 (Paid Key)"
+            "pollinations": "Pollinations.ai (legacy integration)",
+            "huggingface": "Hugging Face (legacy endpoint, FLUX)",
+            "openai": "OpenAI DALL-E 3 (retired model)"
         }[x]
     )
     
+    if provider == "openai":
+        st.warning("DALL-E 3 is retired according to OpenAI's current documentation; generation may be unavailable until this integration is migrated.")
+    elif provider == "pollinations":
+        st.warning("This integration uses a legacy endpoint; current Pollinations generation requires a key.")
+    elif provider == "huggingface":
+        st.warning("This integration uses a legacy endpoint. Model and provider availability may vary.")
+
     # 2. Dynamic API Key inputs
     with st.expander("🔑 API Credentials Manager", expanded=False):
         st.write("Keys loaded from `.env` are used automatically. You can also paste keys below:")
@@ -77,33 +84,16 @@ with st.sidebar:
     # 3. Generation Options
     st.markdown("### Parameters")
     
-    image_size = st.selectbox(
-        "Aspect Ratio / Resolution:",
-        options=["1024x1024", "1280x720", "720x1280"],
-        format_func=lambda x: {
-            "1024x1024": "1:1 Square (1024x1024)",
-            "1280x720": "16:9 Landscape (1280x720)",
-            "720x1280": "9:16 Portrait (720x1280)"
-        }[x]
-    )
-    
+    capabilities = PROVIDER_CAPABILITIES[provider]
+    image_size = st.selectbox("Aspect Ratio / Resolution:", options=capabilities["sizes"], key=f"size_{provider}")
     num_images = st.slider("Number of Images:", min_value=1, max_value=4, value=1)
-    
-    negative_prompt = st.text_input(
-        "Global Negative Prompt:",
-        placeholder="blurry, low quality, deformed anatomy...",
-        help="Specify what you DO NOT want to see in the image."
-    )
-    
-    seed = st.number_input(
-        "Seed (for reproducibility):",
-        value=0,
-        step=1,
-        help="Use 0 or leave empty for random seeds.",
-        format="%d"
-    )
-    
-    actual_seed = seed if seed > 0 else None
+    negative_prompt = None
+    if capabilities["negative_prompt"]:
+        negative_prompt = st.text_input("Global Negative Prompt:")
+    actual_seed = None
+    if capabilities["seed"]:
+        seed = st.number_input("Seed (0 for random):", min_value=0, value=0, step=1, format="%d")
+        actual_seed = seed if seed > 0 else None
 
 # Main Screen layout using Tabs
 tab_create, tab_gallery = st.tabs(["✨ Generate Image", "🖼️ Gallery & History"])
@@ -174,39 +164,13 @@ with tab_create:
                             # Set distinct seeds for multiple images if seed is None
                             curr_seed = actual_seed + idx if actual_seed is not None else None
                             
-                            # Run generation
-                            # We supply credentials dynamically if overridden in UI
-                            if provider == "huggingface":
-                                img, final_prompt = generate_image(
-                                    prompt=prompt,
-                                    style_name=selected_style,
-                                    provider=provider,
-                                    size=image_size,
-                                    negative_prompt=negative_prompt,
-                                    seed=curr_seed,
-                                    api_key=hf_key_to_use if provider == "huggingface" else openai_key_to_use if provider == "openai" else None
-                                )
-                            elif provider == "openai":
-                                img, final_prompt = generate_image(
-                                    prompt=prompt,
-                                    style_name=selected_style,
-                                    provider=provider,
-                                    size=image_size,
-                                    negative_prompt=negative_prompt,
-                                    seed=curr_seed,
-                                    api_key=hf_key_to_use if provider == "huggingface" else openai_key_to_use if provider == "openai" else None
-                                )
-                            else: # Pollinations
-                                img, final_prompt = generate_image(
-                                    prompt=prompt,
-                                    style_name=selected_style,
-                                    provider=provider,
-                                    size=image_size,
-                                    negative_prompt=negative_prompt,
-                                    seed=curr_seed,
-                                    api_key=hf_key_to_use if provider == "huggingface" else openai_key_to_use if provider == "openai" else None
-                                )
-                            
+                            api_key = {"huggingface": hf_key_to_use, "openai": openai_key_to_use}.get(provider)
+                            img, final_prompt = generate_image(
+                                prompt=prompt, style_name=selected_style, provider=provider,
+                                size=image_size, negative_prompt=negative_prompt,
+                                seed=curr_seed, api_key=api_key,
+                            )
+
                             images_generated.append(img)
                             
                             # Save to session history list
@@ -215,7 +179,7 @@ with tab_create:
                                 "final_prompt": final_prompt,
                                 "style": selected_style,
                                 "provider": provider,
-                                "size": image_size,
+                                "size": image_dimensions(img),
                                 "image": img,
                                 "timestamp": time.strftime("%H:%M:%S")
                             })
@@ -284,7 +248,9 @@ with tab_create:
                 st.markdown(f"**Style Layer Applied:** `{output_data['style']}`")
                 st.markdown(f"**Final Expanded Prompt Sent to AI:**")
                 st.info(output_data['final_prompt'])
-                st.code(f"Size: {output_data['size']} | Provider: {output_data['provider'].upper()}")
+                st.code(f"Requested size: {output_data['size']} | Provider: {output_data['provider'].upper()}")
+                for idx, img in enumerate(images, 1):
+                    st.write(f"Image {idx}: {image_dimensions(img)} pixels")
         else:
             # Welcome image / placeholder until the user makes a request
             st.info("🎨 Your masterpiece will appear here. Try typing a prompt on the left and hitting 'Render My Imagination'.")
